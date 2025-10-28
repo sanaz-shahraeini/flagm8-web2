@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String        @id @default(uuid())
+  // Web2 auth
+  email            String        @unique
+  passwordHash     String?       @map("password_hash")
+  googleId         String?       @unique @map("google_id")
+  displayName      String?       @map("display_name")
+  avatarUrl        String?       @map("avatar_url")
+  emailVerifiedAt  DateTime?     @map("email_verified_at")
+  lastLoginAt      DateTime?     @map("last_login_at")
+  authProvider     AuthProvider  @default(PASSWORD) @map("auth_provider")
+
+  // App-specific
+  referralCode     String        @unique @default(cuid()) @map("referral_code")
+  referredByUserId String?       @map("referred_by_user_id")
+  meteors          Int           @default(0)
+  hexagons         Int           @default(0)
+  tokens           Int           @default(0)
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  gameWins         Int           @default(0) @map("game_wins")
+  gameLoses        Int           @default(0) @map("game_loses")
+  gamesPlayed      Int           @default(0) @map("games_played")
+
+  // relations
+  playedGames       GamePlay[]
+  referralsReceived Referral[]   @relation("ReferralsReceived")
+  referralsMade     Referral[]   @relation("ReferralsMade")
+  referredBy        User?        @relation("Referral", fields: [referredByUserId], references: [id])
+  referred          User[]       @relation("Referral")
+  wonGames          Game[]       @relation("GameToUser")
+  sessions          Session[]
+  resetTokens       PasswordResetToken[]
+  emailTokens       EmailVerificationToken[]
+
+  @@map("users")
+}
+
+enum AuthProvider {
+  PASSWORD
+  GOOGLE
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshToken String   @unique @map("refresh_token")
+  userAgent    String?
+  ip           String?
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String   @unique               // هش‌شده در DB
+  expiresAt   DateTime
+  usedAt      DateTime?
+  requestedIp String?   @map("requested_ip") //  متادیتا اختیاری
+  userAgent   String?   @map("user_agent")
+  createdAt   DateTime @default(now())
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model Referral {
+  id             String   @id @default(uuid())
+  referrerId     String   @map("referrer_id")
+  referredUserId String   @map("referred_user_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  referredUser   User     @relation("ReferralsReceived", fields: [referredUserId], references: [id])
+  referrer       User     @relation("ReferralsMade", fields: [referrerId], references: [id])
+
+  @@unique([referrerId, referredUserId])
+  @@map("referrals")
+}
+
+model GamePlay {
+  id             Int            @id @default(autoincrement())
+  gameId         String
+  userId         String
+  tokens         Int
+  hasAlreadyLeft Boolean        @default(false) @map("has_already_left")
+  status         GamePlayStatus @default(PLAYING)
+  game           Game           @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  @@unique([gameId, userId])
+  @@map("game_plays")
+}
+
+model Game {
+  id                     String     @id @default(uuid())
+  map                    String?
+  status                 GameStatus @default(START)
+  photonFussionSessionId String
+  createdAt              DateTime   @default(now()) @map("created_at")
+  updatedAt              DateTime   @updatedAt @map("updated_at")
+  endAt                  DateTime   @map("end_at")
+  players                GamePlay[]
+  winners                User[]     @relation("GameToUser")
+
+  @@map("games")
+}
+
+enum GamePlayStatus {
+  PLAYING
+  FINISHED
+  LEFT
+}
+
+enum GameStatus {
+  EXPIRED
+  START
+  END
+}
